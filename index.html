@@ -1,0 +1,237 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+	<meta charset="utf-8" />
+	<meta name="viewport" content="width=device-width,initial-scale=1" />
+	<title>風信子 — Flappy 風信子</title>
+	<style>
+		body{font-family:system-ui,-apple-system,Segoe UI,Roboto,'Noto Sans TC',sans-serif;margin:32px;background:#E6F7FF;color:#222}
+		h1{color:#2B8EAD;margin-bottom:6px;text-align:center}
+		#game-container{width:800px;margin:0 auto;background:#87CEEB;border:6px solid rgba(43,142,173,0.16);border-radius:16px;overflow:hidden;position:relative}
+		canvas{display:block;background:#a1d6ff}
+		.controls{display:flex;justify-content:center;gap:12px;margin:12px 0}
+		button{background:#FF6B35;border:none;color:#fff;padding:10px 16px;border-radius:10px;cursor:pointer;font-weight:700}
+		#status{font-size:18px;color:#1d3557;text-align:center}
+		#overlay{position:absolute;left:0;top:0;width:100%;height:100%;display:flex;align-items:center;justify-content:center;background:rgba(0,0,0,0.4);color:#fff;font-size:24px;pointer-events:none;opacity:0;transition:opacity .2s}
+		#overlay.show{opacity:1;pointer-events:auto}
+		#overlay div{background:rgba(17, 69, 110, 0.95);padding:22px 28px;border-radius:16px;text-align:center;min-width:260px}
+		#overlay button{background:#FFAD60;margin-top:14px;pointer-events:auto}
+	</style>
+</head>
+<body>
+	<h1>風信子 — Flappy Bird 類遊戲</h1>
+	<div id="game-container">
+		<canvas id="game-canvas" width="800" height="480"></canvas>
+		<div id="overlay"><div><div id="overlay-text">按開始開始</div><button id="overlay-button">再玩一次</button></div></div>
+	</div>
+	<div class="controls">
+		<button id="start-game">開始遊戲</button>
+		<button id="reset-game">重置</button>
+	</div>
+	<div id="status">按空白鍵或點擊畫面讓風信子拍動翅膀。</div>
+
+	<script>
+		const canvas = document.getElementById('game-canvas');
+		const ctx = canvas.getContext('2d');
+		ctx.imageSmoothingEnabled = false;
+		const overlay = document.getElementById('overlay');
+		const overlayText = document.getElementById('overlay-text');
+		const overlayButton = document.getElementById('overlay-button');
+		const status = document.getElementById('status');
+
+		const game = {
+			width: canvas.width,
+			height: canvas.height,
+			running: false,
+			score: 0,
+			distance: 0,
+			bird: { x: 140, y: 220, vy: 0, radius: 18 },
+			pipes: [],
+			gravity: 0.45,
+			flap: -10,
+			pipeGap: 150,
+			pipeWidth: 80,
+			pipeSpacing: 220,
+			frame: 0,
+			highestScore: 0,
+			state: 'ready'
+		};
+
+		function resetGame(){
+			game.running = false;
+			game.score = 0;
+			game.distance = 0;
+			game.bird = { x: 140, y: 220, vy: 0, radius: 18 };
+			game.pipes = [];
+			game.frame = 0;
+			game.state = 'ready';
+			overlayText.textContent = '按開始開始';
+			overlay.classList.add('show');
+			status.textContent = '按空白鍵或點擊畫面讓風信子拍動翅膀。';
+			draw();
+		}
+
+		function startGame(){
+			if(game.running) return;
+			game.running = true;
+			game.state = 'playing';
+			overlay.classList.remove('show');
+			status.textContent = '玩得開心！';
+			if(game.pipes.length === 0){
+				spawnPipe();
+			}
+			requestAnimationFrame(loop);
+		}
+
+		function spawnPipe(){
+			const minHeight = 80;
+			const maxHeight = game.height - game.pipeGap - 120;
+			const topHeight = minHeight + Math.random() * (maxHeight - minHeight);
+			game.pipes.push({ x: game.width, top: topHeight, bottom: topHeight + game.pipeGap, width: game.pipeWidth, passed: false });
+		}
+
+		function update(){
+			game.frame++;
+			if(game.frame % 100 === 0){ spawnPipe(); }
+			game.bird.vy += game.gravity;
+			game.bird.y += game.bird.vy;
+			if(game.bird.y + game.bird.radius > game.height - 40){ game.bird.y = game.height - 40 - game.bird.radius; gameOver(); }
+			if(game.bird.y - game.bird.radius < 0){ game.bird.y = game.bird.radius; game.bird.vy = 0; }
+			for(const pipe of game.pipes){
+				pipe.x -= 3.8;
+				if(!pipe.passed && pipe.x + pipe.width < game.bird.x - 8){ pipe.passed = true; game.score += 1; }
+				if(collides(pipe)){ gameOver(); }
+			}
+			game.pipes = game.pipes.filter(p => p.x + p.width > -20);
+			if(game.score > game.highestScore) game.highestScore = game.score;
+		}
+
+		function collides(pipe){
+			const bx = game.bird.x;
+			const by = game.bird.y;
+			const r = game.bird.radius - 2;
+			if(bx + r > pipe.x && bx - r < pipe.x + pipe.width){
+				if(by - r < pipe.top || by + r > pipe.bottom){ return true; }
+			}
+			return false;
+		}
+
+		function draw(){
+			ctx.clearRect(0,0,game.width,game.height);
+			ctx.fillStyle = '#7EC0EE';
+			ctx.fillRect(0,0,game.width,game.height);
+			ctx.fillStyle = '#6B6B6B';
+			ctx.fillRect(0,game.height-40,game.width,40);
+			for(const pipe of game.pipes){
+				ctx.fillStyle = '#2B8EAD';
+				ctx.fillRect(pipe.x,0,pipe.width,pipe.top);
+				ctx.fillRect(pipe.x,pipe.bottom,pipe.width,game.height-pipe.bottom-40);
+				ctx.fillStyle = '#9AD4FF';
+				ctx.fillRect(pipe.x+10, pipe.top-20, pipe.width-20, 20);
+				ctx.fillRect(pipe.x+10, pipe.bottom, pipe.width-20, 20);
+			}
+			drawPixelBird();
+
+			function drawPixelBird(){
+				const birdFrames = [
+					[
+						'........',
+						'.X..X...',
+						'.XXXX...',
+						'.XOBX...',
+						'XXDXXX..',
+						'.XXOXX..',
+						'..XX....',
+						'...XX...'
+					],
+					[
+						'........',
+						'.X..X...',
+						'.XXXX...',
+						'.XOBX...',
+						'XXDXXX..',
+						'.XXOXX..',
+						'.XXX....',
+						'.XXX....'
+					],
+					[
+						'........',
+						'.X..X...',
+						'.XXXX...',
+						'.XOBX...',
+						'XXDXXX..',
+						'.XXOXX..',
+						'..XX....',
+						'...XX...'
+					]
+				];
+				const frameIndex = Math.floor(game.frame / 8) % birdFrames.length;
+				const birdMap = birdFrames[frameIndex];
+				const palette = {
+					'.': null,
+					'X': '#FF6B35',
+					'O': '#FFE2A4',
+					'B': '#2B8EAD',
+					'D': '#F4C542'
+				};
+				const size = 8;
+				const scale = 4;
+				ctx.save();
+				ctx.translate(game.bird.x, game.bird.y);
+				ctx.rotate(Math.min(Math.max(game.bird.vy / 12, -0.5), 0.8));
+				ctx.translate(-size * scale / 2, -size * scale / 2);
+				for(let y = 0; y < size; y++){
+					const row = birdMap[y];
+					for(let x = 0; x < size; x++){
+						const col = palette[row[x]];
+						if(col){
+							ctx.fillStyle = col;
+							ctx.fillRect(x * scale, y * scale, scale, scale);
+						}
+					}
+				}
+				ctx.restore();
+			}
+			ctx.fillStyle = '#fff';
+			ctx.font = 'bold 32px sans-serif';
+			ctx.fillText('分數 ' + game.score, 24, 44);
+			ctx.fillStyle = '#FFFFFFBB';
+			ctx.font = '16px sans-serif';
+			ctx.fillText('最佳 ' + game.highestScore, 24, 68);
+		}
+
+		function loop(){
+			if(!game.running) return;
+			update();
+			draw();
+			requestAnimationFrame(loop);
+		}
+
+		function gameOver(){
+			game.running = false;
+			game.state = 'over';
+			overlayText.textContent = '遊戲結束，分數 ' + game.score;
+			overlay.classList.add('show');
+			status.textContent = '按開始或重新開始再試一次。';
+		}
+
+		function flap(){
+			if(game.state === 'ready'){ startGame(); }
+			if(!game.running && game.state === 'playing') return;
+			if(game.state === 'over') return;
+			game.bird.vy = game.flap;
+		}
+
+		window.addEventListener('keydown', e=>{
+			if(e.code === 'Space'){ e.preventDefault(); flap(); }
+		});
+
+		canvas.addEventListener('click', () => { flap(); });
+		document.getElementById('start-game').addEventListener('click', startGame);
+		document.getElementById('reset-game').addEventListener('click', resetGame);
+		overlayButton.addEventListener('click', () => { resetGame(); });
+
+		resetGame();
+	</script>
+</body>
+</html>
