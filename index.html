@@ -3,7 +3,7 @@
 <head>
 	<meta charset="utf-8" />
 	<meta name="viewport" content="width=device-width,initial-scale=1" />
-	<title>風信子 — Flappy 風信子</title>
+	<title>Flappy Bird 遊戲</title>
 	<style>
 		body{font-family:system-ui,-apple-system,Segoe UI,Roboto,'Noto Sans TC',sans-serif;margin:32px;background:#E6F7FF;color:#222}
 		h1{color:#2B8EAD;margin-bottom:6px;text-align:center}
@@ -19,16 +19,17 @@
 	</style>
 </head>
 <body>
-	<h1>風信子 — Flappy Bird 類遊戲</h1>
+	<h1>Flappy Bird 遊戲</h1>
 	<div id="game-container">
 		<canvas id="game-canvas" width="800" height="480"></canvas>
-		<div id="overlay"><div><div id="overlay-text">按開始開始</div><button id="overlay-button">再玩一次</button></div></div>
+		<div id="overlay"><div><div id="overlay-text">按開始或空白鍵開始</div><button id="overlay-button" style="display:none">再試一次</button></div></div>
 	</div>
 	<div class="controls">
-		<button id="start-game">開始遊戲</button>
-		<button id="reset-game">重置</button>
+		<button id="start-game">開始</button>
+		<button id="pause-game" disabled>暫停</button>
+		<button id="reset-game">重新開始</button>
 	</div>
-	<div id="status">按空白鍵或點擊畫面讓風信子拍動翅膀。</div>
+	<div id="status">按空白鍵或點擊畫面讓小鳥拍動翅膀。</div>
 
 	<script>
 		const canvas = document.getElementById('game-canvas');
@@ -37,7 +38,52 @@
 		const overlay = document.getElementById('overlay');
 		const overlayText = document.getElementById('overlay-text');
 		const overlayButton = document.getElementById('overlay-button');
+		const pauseButton = document.getElementById('pause-game');
 		const status = document.getElementById('status');
+
+		const audio = {
+			ctx: null,
+			masterGain: null
+		};
+
+		function ensureAudio() {
+			if (audio.ctx) return;
+			audio.ctx = new (window.AudioContext || window.webkitAudioContext)();
+			audio.masterGain = audio.ctx.createGain();
+			audio.masterGain.gain.value = 0.12;
+			audio.masterGain.connect(audio.ctx.destination);
+		}
+
+		function playTone(freq, duration, type) {
+			ensureAudio();
+			const osc = audio.ctx.createOscillator();
+			const gain = audio.ctx.createGain();
+			osc.frequency.value = freq;
+			osc.type = type || 'sine';
+			gain.gain.setValueAtTime(0.001, audio.ctx.currentTime);
+			gain.gain.exponentialRampToValueAtTime(0.12, audio.ctx.currentTime + 0.02);
+			gain.gain.exponentialRampToValueAtTime(0.001, audio.ctx.currentTime + duration);
+			osc.connect(gain);
+			gain.connect(audio.masterGain);
+			osc.start();
+			osc.stop(audio.ctx.currentTime + duration);
+		}
+
+		function playSound(name) {
+			switch(name) {
+				case 'flap':
+					playTone(520, 0.12, 'triangle');
+					break;
+				case 'score':
+					playTone(660, 0.08, 'square');
+					setTimeout(() => playTone(780, 0.06, 'square'), 80);
+					break;
+				case 'gameover':
+					playTone(220, 0.18, 'sawtooth');
+					setTimeout(() => playTone(180, 0.12, 'sine'), 120);
+					break;
+			}
+		}
 
 		const game = {
 			width: canvas.width,
@@ -47,13 +93,16 @@
 			distance: 0,
 			bird: { x: 140, y: 220, vy: 0, radius: 18 },
 			pipes: [],
-			gravity: 0.45,
-			flap: -10,
+			gravity: 0.1,
+			flap: -2.5,
 			pipeGap: 150,
 			pipeWidth: 80,
 			pipeSpacing: 220,
+			minPipeSpacing: 70,
+			pipeSpeed: 2.8,
 			frame: 0,
 			highestScore: 0,
+			paused: false,
 			state: 'ready'
 		};
 
@@ -64,19 +113,27 @@
 			game.bird = { x: 140, y: 220, vy: 0, radius: 18 };
 			game.pipes = [];
 			game.frame = 0;
+			game.paused = false;
 			game.state = 'ready';
-			overlayText.textContent = '按開始開始';
+			overlayText.textContent = '按開始或空白鍵開始';
+			overlayButton.textContent = '再試一次';
+			overlayButton.style.display = 'none';
 			overlay.classList.add('show');
-			status.textContent = '按空白鍵或點擊畫面讓風信子拍動翅膀。';
+			pauseButton.disabled = true;
+			status.textContent = '按空白鍵或點擊畫面讓小鳥拍動翅膀。';
 			draw();
 		}
 
 		function startGame(){
 			if(game.running) return;
 			game.running = true;
+			game.paused = false;
 			game.state = 'playing';
 			overlay.classList.remove('show');
-			status.textContent = '玩得開心！';
+			overlayButton.style.display = 'none';
+			pauseButton.disabled = false;
+			pauseButton.textContent = '暫停';
+			status.textContent = '遊戲開始，按空白鍵拍翅膀。';
 			if(game.pipes.length === 0){
 				spawnPipe();
 			}
@@ -92,14 +149,21 @@
 
 		function update(){
 			game.frame++;
-			if(game.frame % 100 === 0){ spawnPipe(); }
+			const spawnInterval = Math.max(game.pipeSpacing - Math.floor(game.score * 4), game.minPipeSpacing);
+			if(game.frame % spawnInterval === 0){ spawnPipe(); }
+			const speed = game.pipeSpeed + Math.min(game.score * 0.12, 2);
+			game.distance += speed;
 			game.bird.vy += game.gravity;
 			game.bird.y += game.bird.vy;
 			if(game.bird.y + game.bird.radius > game.height - 40){ game.bird.y = game.height - 40 - game.bird.radius; gameOver(); }
 			if(game.bird.y - game.bird.radius < 0){ game.bird.y = game.bird.radius; game.bird.vy = 0; }
 			for(const pipe of game.pipes){
-				pipe.x -= 3.8;
-				if(!pipe.passed && pipe.x + pipe.width < game.bird.x - 8){ pipe.passed = true; game.score += 1; }
+				pipe.x -= speed;
+				if(!pipe.passed && pipe.x + pipe.width < game.bird.x - 8){
+					pipe.passed = true;
+					game.score += 1;
+					playSound('score');
+				}
 				if(collides(pipe)){ gameOver(); }
 			}
 			game.pipes = game.pipes.filter(p => p.x + p.width > -20);
@@ -198,10 +262,11 @@
 			ctx.fillStyle = '#FFFFFFBB';
 			ctx.font = '16px sans-serif';
 			ctx.fillText('最佳 ' + game.highestScore, 24, 68);
+			ctx.fillText('距離 ' + Math.floor(game.distance), 24, 92);
 		}
 
 		function loop(){
-			if(!game.running) return;
+			if(!game.running || game.paused) return;
 			update();
 			draw();
 			requestAnimationFrame(loop);
@@ -209,27 +274,58 @@
 
 		function gameOver(){
 			game.running = false;
+			game.paused = false;
 			game.state = 'over';
 			overlayText.textContent = '遊戲結束，分數 ' + game.score;
+			overlayButton.textContent = '再試一次';
+			overlayButton.style.display = 'inline-block';
 			overlay.classList.add('show');
-			status.textContent = '按開始或重新開始再試一次。';
+			pauseButton.disabled = true;
+			pauseButton.textContent = '暫停';
+			status.textContent = '按開始或再試一次。';
+			playSound('gameover');
+		}
+
+		function togglePause(){
+			if(!game.running) return;
+			game.paused = !game.paused;
+			if(game.paused){
+				overlayText.textContent = '遊戲已暫停';
+				overlayButton.textContent = '繼續';
+				overlayButton.style.display = 'inline-block';
+				overlay.classList.add('show');
+				pauseButton.textContent = '繼續';
+				status.textContent = '按 P 或點擊繼續遊戲。';
+			} else {
+				overlay.classList.remove('show');
+				overlayButton.style.display = 'none';
+				pauseButton.textContent = '暫停';
+				status.textContent = '遊戲繼續，按空白鍵拍翅膀。';
+				requestAnimationFrame(loop);
+			}
 		}
 
 		function flap(){
 			if(game.state === 'ready'){ startGame(); }
-			if(!game.running && game.state === 'playing') return;
+			if(game.paused) return;
 			if(game.state === 'over') return;
 			game.bird.vy = game.flap;
+			playSound('flap');
 		}
 
 		window.addEventListener('keydown', e=>{
 			if(e.code === 'Space'){ e.preventDefault(); flap(); }
+			if(e.code === 'KeyP'){ e.preventDefault(); togglePause(); }
 		});
 
 		canvas.addEventListener('click', () => { flap(); });
 		document.getElementById('start-game').addEventListener('click', startGame);
+		document.getElementById('pause-game').addEventListener('click', togglePause);
 		document.getElementById('reset-game').addEventListener('click', resetGame);
-		overlayButton.addEventListener('click', () => { resetGame(); });
+		overlayButton.addEventListener('click', () => {
+			if(game.paused){ togglePause(); return; }
+			resetGame();
+		});
 
 		resetGame();
 	</script>
